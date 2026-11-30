@@ -1,13 +1,13 @@
 # DataFlow 360 — Plateforme Retail Big Data
 
-[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/) 
 [![Python](https://img.shields.io/badge/Python-3.x-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Kafka](https://img.shields.io/badge/Apache-Kafka-231F20?logo=apachekafka&logoColor=white)](https://kafka.apache.org/)
 [![Spark](https://img.shields.io/badge/Apache-Spark-E25A1C?logo=apachespark&logoColor=white)](https://spark.apache.org/)
 [![Hadoop](https://img.shields.io/badge/Apache-Hadoop-66CCFF)](https://hadoop.apache.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
 
-**DataFlow 360** est une plateforme Big Data de bout en bout pour l’analyse d’une activité de vente en **Retail / E-commerce**. Elle rassemble l’ingestion événementielle avec Apache Kafka, le stockage colonnaire Parquet/Snappy, le traitement distribué avec Apache Spark, un Data Lake HDFS/YARN et un portail interactif Streamlit pour la supervision et la prise de décision.
+**DataFlow 360** est une plateforme Big Data de bout en bout pour l’analyse d’une activité de vente en **Retail / E-commerce**. Elle rassemble l’ingestion événementielle avec Apache Kafka, le stockage distribué HDFS, les traitements analytiques Apache Spark, les données préparées avec Python et l’exposition des KPI dans une interface Streamlit.
 
 > Projet conçu autour des principes d’une architecture Lambda : séparation entre l’alimentation temps réel, les traitements analytiques et la couche de présentation.
 
@@ -54,27 +54,27 @@
 │  Caisses POS /          │
 │  Simulateur Streamlit  │
 └───────────┬────────────┘
-            │ JSON
-            ▼
+             │ JSON
+             ▼
 ┌────────────────────────┐
 │     Apache Kafka       │ :9092
 │ Topic : ventes         │
 └───────────┬────────────┘
-            │ Micro-batch
-            ▼
+             │ Micro-batch
+             ▼
 ┌─────────────────────────────────────┐
 │        Data Lake local / HDFS       │
 │       Apache Parquet + Snappy       │
 └───────────┬───────────────┬─────────┘
-            │               │
-            ▼               ▼
+             │               │
+             ▼               ▼
 ┌──────────────────┐  ┌──────────────────────────────┐
 │ Apache Spark     │  │ Streamlit — DataFlow 360     │
 │ Master / Worker  │  │ KPI, graphiques, supervision │
 │ :8080 / :7077    │  │ :8501                        │
 └──────────────────┘  └──────────────────────────────┘
-            │
-            ▼
+             │
+             ▼
 ┌──────────────────────────────────────┐
 │  Hadoop HDFS / YARN                  │
 │  NameNode, DataNode, ResourceManager │
@@ -383,11 +383,12 @@ docker compose -f infrastructure/docker-compose.yml down -v
 - Paramétrer les chemins, ports et identifiants avec des fichiers `.env`
 - Ajouter des tests unitaires, des tests d’intégration et une CI GitHub Actions
 - Ajouter l’authentification au portail Streamlit
-- Déployer sur Kubernetes ou sur une infrastructure cloud
+- Déployer sur Kubernetes ou une infrastructure cloud
 - Remplacer les données simulées par des API POS/Kassa réelles
 
 ---
 
 ## Auteur
 
-Projet DataFlow 360 — Plateforme Big Data Retail Lambda Architecture.
+**Youl Sansan Fulgence**  — Élève-Ingénieur en Systèmes d'Information & Génie Logiciel (Data Engineering & Big Data)  
+*Projet DataFlow 360 — Plateforme Big Data Retail (Lambda Architecture)*
