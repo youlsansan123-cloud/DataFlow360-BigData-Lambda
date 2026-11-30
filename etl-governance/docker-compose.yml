@@ -1,0 +1,38 @@
+version: '3.8'
+
+services:
+  # 1. Jupyter Notebook (Environnement de travail Python/Pandas)
+  jupyter:
+    image: jupyter/scipy-notebook:latest  # Image standard avec Python, pandas, numpy, etc.
+    container_name: jupyter_tp2
+    ports:
+      - "8888:8888"
+    volumes:
+      # Montage du dossier local 'notebooks' dans le conteneur
+      - ./notebooks:/home/jovyan/work/notebooks
+      - ./data:/home/jovyan/work/data
+    environment:
+      JUPYTER_ENABLE_LAB: "yes"
+    user: root
+
+  # 2. Base de données relationnelle (Serving Layer simplifiée)
+  postgres:
+    image: postgres:14
+    container_name: postgres_tp2
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: datadb
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    # Attention: le volume est optionnel pour ce TP mais bonne pratique
+
+  # 3. Outil d'administration pour PostgreSQL (Optionnel, mais pratique)
+  adminer:
+    image: adminer:latest
+    container_name: adminer_tp2
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
