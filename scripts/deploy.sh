@@ -14,4 +14,4 @@ echo "📡 [4/5] Déploiement du bus événementiel temps réel (Apache Kafka)..
 (cd ingestion-streaming && docker compose up -d)
 
 echo "📊 [5/5] Démarrage du portail DataFlow 360 (BI & Observabilité)..."
-streamlit run observability-bi/app.py --server.port 8501
+python3 -m streamlit run observability-bi/app.py --server.port 8501
