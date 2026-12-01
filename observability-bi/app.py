@@ -34,6 +34,12 @@ TOPIC_NAME = "ventes"
 SERVICES_HOST = os.environ.get("SERVICES_HOST", "localhost")
 APP_TZ = os.environ.get("APP_TZ", "Africa/Abidjan")
 PRODUITS = ["Téléphone", "Ordinateur", "Casque", "Tablette"]
+PRIX_CATALOGUE = {
+    "Téléphone": (85000, 450000),
+    "Ordinateur": (250000, 850000),
+    "Casque": (15000, 95000),
+    "Tablette": (110000, 380000),
+}
 PALETTE = ["#2563eb", "#06b6d4", "#8b5cf6", "#10b981", "#f59e0b", "#ec4899"]
 REQUIRED_COLS = {"vente_id", "produit", "prix", "quantite", "timestamp"}
 
@@ -94,6 +100,7 @@ footer { visibility: hidden; }
 .node .dot { width: .55rem; height: .55rem; border-radius: 50%; background: #64748b; }
 .node.up .dot   { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.25); }
 .node.down .dot { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.25); }
+.node.sim .dot  { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.25); }
 
 .kpi-grid {
   display: grid; gap: .9rem; margin: .75rem 0 1.25rem;
@@ -123,6 +130,7 @@ footer { visibility: hidden; }
 .svc .dot { width: .5rem; height: .5rem; border-radius: 50%; background: #94a3b8; }
 .svc.up .dot { background: #22c55e; }
 .svc.down .dot { background: #ef4444; }
+.svc.sim .dot { background: #f59e0b; }
 
 @media (max-width: 900px) {
   .block-container, [data-testid="stMainBlockContainer"] { padding: 1rem 1.1rem 2.5rem; }
@@ -180,6 +188,49 @@ def services_status() -> dict:
     }
 
 
+def generate_events(nb_events: int, spread_hours: float = 0.0) -> list[dict]:
+    now = time.time()
+    ventes = []
+    for _ in range(nb_events):
+        prod = random.choice(PRODUITS)
+        p_min, p_max = PRIX_CATALOGUE[prod]
+        prix = round(random.randint(p_min, p_max), -3)
+        ts = now - random.uniform(0, spread_hours * 3600) if spread_hours > 0 else now
+        ventes.append(
+            {
+                "vente_id": random.randint(1000, 9999),
+                "produit": prod,
+                "prix": prix,
+                "quantite": random.randint(1, 5),
+                "timestamp": ts,
+            }
+        )
+    return ventes
+
+
+def write_to_parquet(ventes: list[dict]) -> None:
+    df_new = pd.DataFrame(ventes)
+    os.makedirs(os.path.dirname(PARQUET_PATH), exist_ok=True)
+    if os.path.exists(PARQUET_PATH):
+        try:
+            df_old = pd.read_parquet(PARQUET_PATH)
+            df_new = pd.concat([df_old, df_new], ignore_index=True)
+        except Exception:
+            pass
+
+    tmp_path = f"{PARQUET_PATH}.tmp"
+    df_new.to_parquet(tmp_path, engine="pyarrow", compression="snappy", index=False)
+    os.replace(tmp_path, PARQUET_PATH)
+
+
+def ensure_cloud_seed_data() -> None:
+    """Pré-remplit le Data Lake Parquet si aucun broker Kafka n'est détecté (mode démo Cloud)."""
+    status = services_status()
+    if not status["kafka"] and not os.path.exists(PARQUET_PATH):
+        seed_ventes = generate_events(150, spread_hours=18.0)
+        write_to_parquet(seed_ventes)
+
+
 @st.cache_data(show_spinner=False)
 def load_data(path: str, mtime: float) -> pd.DataFrame:
     df = pd.read_parquet(path)
@@ -215,51 +266,39 @@ def show_fig(fig):
 
 
 def publish_sales(nb_events: int) -> None:
-    if KafkaProducer is None:
-        st.error("Le module `kafka-python` n'est pas installé : `pip install kafka-python`.")
-        return
-    try:
-        with st.spinner("Publication en cours…"):
-            producer = KafkaProducer(
-                bootstrap_servers=KAFKA_BROKER,
-                value_serializer=lambda v: json.dumps(v).encode("utf-8"),
-                request_timeout_ms=3000,
-            )
-            ventes = []
-            try:
-                for _ in range(nb_events):
-                    vente = {
-                        "vente_id": random.randint(1000, 9999),
-                        "produit": random.choice(PRODUITS),
-                        "prix": random.randint(5000, 500000),
-                        "quantite": random.randint(1, 5),
-                        "timestamp": time.time(),
-                    }
-                    producer.send(TOPIC_NAME, vente)
-                    ventes.append(vente)
-                producer.flush()
-            finally:
-                producer.close()
+    status = services_status()
+    ventes = generate_events(nb_events, spread_hours=0.0)
 
-            df_new = pd.DataFrame(ventes)
-            os.makedirs(os.path.dirname(PARQUET_PATH), exist_ok=True)
-            if os.path.exists(PARQUET_PATH):
+    # Mode 1 : Broker Kafka actif (Local Docker / GitHub Codespaces)
+    if status["kafka"] and KafkaProducer is not None:
+        try:
+            with st.spinner("Publication vers Kafka en cours…"):
+                producer = KafkaProducer(
+                    bootstrap_servers=KAFKA_BROKER,
+                    value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+                    request_timeout_ms=3000,
+                )
                 try:
-                    df_old = pd.read_parquet(PARQUET_PATH)
-                    df_new = pd.concat([df_old, df_new], ignore_index=True)
-                except Exception:
-                    pass
+                    for vente in ventes:
+                        producer.send(TOPIC_NAME, vente)
+                    producer.flush()
+                finally:
+                    producer.close()
+                write_to_parquet(ventes)
 
-            tmp_path = f"{PARQUET_PATH}.tmp"
-            df_new.to_parquet(tmp_path, engine="pyarrow", compression="snappy", index=False)
-            os.replace(tmp_path, PARQUET_PATH)
+            services_status.clear()
+            st.toast(f"{nb_events} transactions publiées sur Kafka & Parquet", icon="✅")
+            return
+        except Exception:
+            pass
 
-        services_status.clear()
-        st.toast(f"{nb_events} transactions ingérées", icon="✅")
-    except Exception as e:
-        services_status.clear()
-        st.error(f"Impossible de joindre Kafka sur `{KAFKA_BROKER}` : {e}")
+    # Mode 2 : Fallback Sandbox Cloud (Streamlit Community Cloud sans cluster Docker)
+    write_to_parquet(ventes)
+    services_status.clear()
+    st.toast(f"{nb_events} transactions simulées (Mode Sandbox Cloud)", icon="☁️")
 
+
+ensure_cloud_seed_data()
 
 with st.sidebar:
     st.header("⚡ Simulateur temps réel")
@@ -278,14 +317,19 @@ with st.sidebar:
     st.divider()
     st.subheader("Services")
     status = services_status()
+    is_sandbox = not status["kafka"]
     services = [
         ("Kafka broker", "9092", status["kafka"], None),
         ("Spark master", "8080", status["spark"], f"http://{SERVICES_HOST}:8080"),
         ("Hadoop HDFS", "9870", status["hdfs"], f"http://{SERVICES_HOST}:9870"),
     ]
     for name, port, up, url in services:
-        label = "Actif" if up else ("Arrêté" if name == "Kafka broker" else "En veille")
-        css = "up" if up else ("down" if name == "Kafka broker" else "")
+        if up:
+            label, css = "Actif", "up"
+        elif is_sandbox and name == "Kafka broker":
+            label, css = "Sandbox Cloud", "sim"
+        else:
+            label, css = "En veille", ""
         st.markdown(
             compact(
                 f"""<div class="svc {css}"><span>{name}</span>
@@ -300,9 +344,10 @@ with st.sidebar:
 @fragment(run_every=refresh_seconds if auto_refresh else None)
 def dashboard():
     status = services_status()
+    is_sandbox = not status["kafka"]
 
-    def node(label: str, port: str, up: bool, critical: bool = False) -> str:
-        css = "up" if up else ("down" if critical else "")
+    def node(label: str, port: str, up: bool, sandbox_fallback: bool = False) -> str:
+        css = "up" if up else ("sim" if sandbox_fallback else "")
         return f'<span class="node {css}"><span class="dot"></span>{label} <small>{port}</small></span>'
 
     st.markdown(
@@ -315,7 +360,7 @@ def dashboard():
                   sur une architecture Lambda conteneurisée.</div>
               </div>
               <div class="pipe">
-                {node("Kafka", "9092", status["kafka"], critical=True)}
+                {node("Kafka", "9092", status["kafka"], sandbox_fallback=True)}
                 {node("Spark", "8080", status["spark"])}
                 {node("HDFS", "9870", status["hdfs"])}
                 <span class="node"><span class="dot up" style="background:#22d3ee"></span>Parquet <small>Snappy</small></span>
@@ -325,6 +370,12 @@ def dashboard():
         ),
         unsafe_allow_html=True,
     )
+
+    if is_sandbox:
+        st.info(
+            "☁️ **Mode Démonstration Cloud (Sandbox)** : Le cluster Docker local (Kafka / Spark / HDFS) n'étant pas hébergé sur ce serveur web, "
+            "l'application fonctionne sur un Data Lake Parquet pré-alimenté. Cliquez sur **🚀 Publier vers Kafka** à gauche pour injecter de nouvelles ventes en direct."
+        )
 
     if not os.path.exists(PARQUET_PATH):
         st.info("Aucune donnée pour l'instant. Cliquez sur **Publier vers Kafka** dans le menu de gauche.")
