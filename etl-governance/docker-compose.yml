@@ -1,38 +1,50 @@
-version: '3.8'
-
 services:
   # 1. Jupyter Notebook (Environnement de travail Python/Pandas)
   jupyter:
-    image: jupyter/scipy-notebook:latest  # Image standard avec Python, pandas, numpy, etc.
+    image: jupyter/scipy-notebook:latest
     container_name: jupyter_tp2
     ports:
-      - "8888:8888"
+      - "${JUPYTER_PORT:-8888}:8888"
     volumes:
-      # Montage du dossier local 'notebooks' dans le conteneur
       - ./notebooks:/home/jovyan/work/notebooks
       - ./data:/home/jovyan/work/data
+      - ../data:/home/jovyan/work/datalake
     environment:
       JUPYTER_ENABLE_LAB: "yes"
-    user: root
+    networks:
+      - hadoop
 
-  # 2. Base de données relationnelle (Serving Layer simplifiée)
+  # 2. Base de données relationnelle (Serving Layer)
   postgres:
     image: postgres:14
     container_name: postgres_tp2
     environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: datadb
+      POSTGRES_USER: ${POSTGRES_USER:-user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: ${POSTGRES_DB:-datadb}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
     restart: unless-stopped
-    # Attention: le volume est optionnel pour ce TP mais bonne pratique
+    networks:
+      - hadoop
 
-  # 3. Outil d'administration pour PostgreSQL (Optionnel, mais pratique)
+  # 3. Outil d'administration pour PostgreSQL (port 8082 pour éviter le conflit avec Spark UI 8080)
   adminer:
     image: adminer:latest
     container_name: adminer_tp2
     ports:
-      - "8080:8080"
+      - "${ADMINER_PORT:-8082}:8080"
     depends_on:
       - postgres
+    networks:
+      - hadoop
+
+volumes:
+  postgres_data:
+
+networks:
+  hadoop:
+    external: true
